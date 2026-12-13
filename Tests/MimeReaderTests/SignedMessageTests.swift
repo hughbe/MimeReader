@@ -12,9 +12,9 @@ import XCTest
 /// Real signed messages, as Outlook keeps them in a .msg file's multipart/signed attachment.
 final class SignedMessageTests: XCTestCase {
     private func message(_ name: String) throws -> MimeEntity {
-        // Not Bundle.module.url(forResource:withExtension:subdirectory:), which crashes in Foundation on Linux with Swift 5.9
-        // ("Constant strings cannot be deallocated").
-        let url = try XCTUnwrap(Bundle.module.resourceURL).appendingPathComponent("Resources").appendingPathComponent(name + ".eml")
+        // With no subdirectory: Bundle.module.url(forResource:withExtension:subdirectory:) crashes in Foundation on Linux with
+        // Swift 5.9 ("Constant strings cannot be deallocated").
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "eml"))
         return MimeEntity(data: try Data(contentsOf: url))
     }
 

@@ -15,6 +15,6 @@ let package = Package(
         .testTarget(
             name: "MimeReaderTests",
             dependencies: ["MimeReader"],
-            resources: [.copy("Resources")]),
+            resources: [.process("Resources")]),
     ]
 )

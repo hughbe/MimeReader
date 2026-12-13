@@ -26,8 +26,9 @@ for attachment in message.attachments {
     print(attachment.filename ?? "-", attachment.contentType.mimeType, attachment.decodedBody.count)
 }
 
-// The inline image an HTML body refers to with <img src="cid:...">.
+// The inline image an HTML body refers to, by "cid:" URL or by Content-Location (as in .mht files).
 let image = message.part(contentId: "cid:image001.png@01D2951D.C5191030")
+let logo = message.part(url: "images/logo.png", baseURL: message.htmlBodyPart?.baseURL)
 
 // A forwarded message.
 let forwarded = message.attachments.first?.embeddedMessage
@@ -45,7 +46,22 @@ if let signed = message.signed {
 }
 ```
 
-MimeReader does not verify signatures, or decrypt encrypted messages (application/pkcs7-mime), whose content is binary CMS data.
+An opaque-signed S/MIME message (application/pkcs7-mime with smime-type=signed-data) has its content inside CMS SignedData. `opaqueSigned` reads it, with a small BER reader:
+
+```swift
+if let opaque = message.opaqueSigned {
+    opaque.content?.htmlBody               // The signed MIME entity
+    opaque.signedData.digestAlgorithms     // OBJECT IDENTIFIERs, such as "2.16.840.1.101.3.4.2.1" (SHA-256)
+    opaque.signedData.certificates         // DER
+    opaque.signedData.signers.first?.signature
+}
+
+// Or from a .p7m file.
+let opaque = MimeOpaqueSigned(cms: try Data(contentsOf: p7mURL))
+let kind = CmsContentInfo(data: try Data(contentsOf: p7mURL))?.kind   // .signedData, .envelopedData, ...
+```
+
+MimeReader does not verify signatures or certificates, or decrypt encrypted messages (CMS EnvelopedData).
 
 ### Low-level access
 
@@ -62,9 +78,11 @@ Every entity has its `headers` in order (`rawValue` as written, `value` decoded)
 | [RFC 2183](https://www.rfc-editor.org/rfc/rfc2183) | Content-Disposition |
 | [RFC 2231](https://www.rfc-editor.org/rfc/rfc2231) | Parameter continuations, charsets and %-escapes |
 | [RFC 2392](https://www.rfc-editor.org/rfc/rfc2392) | "cid:" URLs |
+| [RFC 2557](https://www.rfc-editor.org/rfc/rfc2557) | Content-Location and Content-Base, with URLs resolved as [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) 5.2 does |
+| [RFC 5652](https://www.rfc-editor.org/rfc/rfc5652) | CMS ContentInfo and SignedData, for opaque-signed S/MIME ([RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) 3.5.2), read as BER ([X.690](https://www.itu.int/rec/T-REC-X.690)) |
 | [RFC 1847](https://www.rfc-editor.org/rfc/rfc1847) | multipart/signed, as [RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) (S/MIME) and [RFC 3156](https://www.rfc-editor.org/rfc/rfc3156) (PGP/MIME) use it |
 | [RFC 6532](https://www.rfc-editor.org/rfc/rfc6532) | UTF-8 in headers |
 
 It is lenient where real messages need it: LF-only and CR line endings, unpadded base64, encoded words in parameters, unquoted filenames with spaces, and text in US-ASCII or ISO-8859-1 that is really Windows-1252. Charsets that Foundation does not know are read as UTF-8, or Windows-1252 if they are not valid UTF-8.
 
-The signed test messages come from [outlook-message-parser](https://github.com/bbottema/outlook-message-parser)'s test files, by way of [MsgReader](https://github.com/hughbe/MsgReader).
+The clear-signed test messages come from [outlook-message-parser](https://github.com/bbottema/outlook-message-parser)'s test files, by way of [MsgReader](https://github.com/hughbe/MsgReader). The opaque-signed ones were made with OpenSSL and a throwaway self-signed certificate.

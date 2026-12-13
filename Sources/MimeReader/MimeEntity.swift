@@ -187,6 +187,17 @@ public struct MimeEntity: Sendable {
         return header("Content-Location")?.trimmingCharacters(in: .whitespaces)
     }
 
+    /// Content-Base, from [RFC 2110], which [RFC 2557] replaced but some writers still use.
+    public var contentBase: String? {
+        return header("Content-Base")?.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// [RFC 2557] 5 The base that URLs in this entity's body resolve against, when the body does not give its own (such as with
+    /// an HTML <base> element): Content-Base, or else Content-Location.
+    public var baseURL: String? {
+        return contentBase ?? contentLocation
+    }
+
     /// Whether this is an attachment: its disposition is "attachment", or it has a filename and no disposition.
     public var isAttachment: Bool {
         if let disposition = contentDisposition {
@@ -307,6 +318,43 @@ public struct MimeEntity: Sendable {
         let candidates = allParts.filter { $0.contentId != nil }
         return candidates.first { $0.contentId == wanted } ??
             candidates.first { $0.contentId!.caseInsensitiveEquals(wanted) }
+    }
+
+    /// [RFC 2557] The part that a URL in an HTML body refers to, such as an image's "src": for a "cid:" URL, the part with that
+    /// Content-ID (see `part(contentId:)`); otherwise the part whose Content-Location is the same URL.
+    ///
+    /// Both URLs are resolved before comparing ([RFC 2557] 5): `url` against `baseURL`, which should be the HTML's <base> if it
+    /// has one, or else the HTML part's `baseURL`; and each Content-Location against its part's Content-Base, or else that of the
+    /// multipart it is in. Without a base, a relative URL resolves against "thismessage:/", so "image.png" matches a part whose
+    /// Content-Location is "image.png".
+    public func part(url: String, baseURL: String? = nil) -> MimeEntity? {
+        let trimmed = url.trimmingCharacters(in: .whitespaces)
+        if trimmed.count >= 4, trimmed.prefix(4).lowercased() == "cid:" {
+            return part(contentId: trimmed)
+        }
+
+        return part(location: MimeURL.resolve(trimmed, base: baseURL), inheritedBase: nil)
+    }
+
+    private func part(location: String, inheritedBase: String?) -> MimeEntity? {
+        let base = contentBase.map { MimeURL.resolve($0, base: inheritedBase) } ?? inheritedBase
+        var resolvedLocation: String?
+        if let contentLocation = contentLocation {
+            resolvedLocation = MimeURL.resolve(contentLocation, base: base)
+            if resolvedLocation == location {
+                return self
+            }
+        }
+
+        // [RFC 2557] 4.4 A multipart's Content-Location is the base for its parts' relative URLs when there is no Content-Base.
+        let partBase = contentBase == nil ? (resolvedLocation ?? base) : base
+        for part in parts {
+            if let found = part.part(location: location, inheritedBase: partBase) {
+                return found
+            }
+        }
+
+        return nil
     }
 
     /// A Content-ID given as an ID or a "cid:" URL, as the ID: [RFC 2392] URLs are %-encoded.

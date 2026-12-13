@@ -34,6 +34,11 @@ final class CmsTests: XCTestCase {
         "",
     ].joined(separator: "\r\n")
 
+    /// Joins byte arrays: one long `+` expression is too slow for Swift 5.9's type checker.
+    private func join(_ parts: [UInt8]...) -> [UInt8] {
+        return parts.flatMap { $0 }
+    }
+
     private func checkSignedData(_ signedData: CmsSignedData, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(1, signedData.version, file: file, line: line)
         XCTAssertEqual(["2.16.840.1.101.3.4.2.1"], signedData.digestAlgorithms, file: file, line: line)
@@ -98,14 +103,14 @@ final class CmsTests: XCTestCase {
         let oidData: [UInt8] = [0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01]
         let oidSignedData: [UInt8] = [0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02]
         let sha256: [UInt8] = [0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01]
-        let pieces: [UInt8] = [0x24, 0x80,
-                               0x04, 0x03] + Array("Sub".utf8) +
-                              [0x24, 0x80, 0x04, 0x05] + Array("ject:".utf8) + [0x00, 0x00] +
-                              [0x04, 0x08] + Array(" x\r\n\r\nhi".utf8) +
-                              [0x00, 0x00]
-        let encapsulated: [UInt8] = [0x30, 0x80] + oidData + [0xA0, 0x80] + pieces + [0x00, 0x00, 0x00, 0x00]
-        let signedData: [UInt8] = [0x30, 0x80, 0x02, 0x01, 0x03, 0x31, 0x0D] + sha256 + encapsulated + [0x31, 0x00, 0x00, 0x00]
-        let cms = Data([0x30, 0x80] + oidSignedData + [0xA0, 0x80] + signedData + [0x00, 0x00, 0x00, 0x00])
+        let pieces = join([0x24, 0x80],
+                          [0x04, 0x03], Array("Sub".utf8),
+                          [0x24, 0x80, 0x04, 0x05], Array("ject:".utf8), [0x00, 0x00],
+                          [0x04, 0x08], Array(" x\r\n\r\nhi".utf8),
+                          [0x00, 0x00])
+        let encapsulated = join([0x30, 0x80], oidData, [0xA0, 0x80], pieces, [0x00, 0x00, 0x00, 0x00])
+        let signedData = join([0x30, 0x80, 0x02, 0x01, 0x03, 0x31, 0x0D], sha256, encapsulated, [0x31, 0x00, 0x00, 0x00])
+        let cms = Data(join([0x30, 0x80], oidSignedData, [0xA0, 0x80], signedData, [0x00, 0x00, 0x00, 0x00]))
 
         let parsed = try XCTUnwrap(CmsContentInfo(data: cms)?.signedData)
         XCTAssertEqual(3, parsed.version)
@@ -117,11 +122,11 @@ final class CmsTests: XCTestCase {
         XCTAssertEqual("hi", MimeOpaqueSigned(cms: cms)?.content?.text)
 
         // Detached: no eContent.
-        let detachedEncapsulated: [UInt8] = [0x30, 0x0B] + oidData
-        let detachedSignedData: [UInt8] = [0x30, UInt8(3 + 2 + sha256.count + detachedEncapsulated.count + 2), 0x02, 0x01, 0x01, 0x31, 0x0D] + sha256 +
-            detachedEncapsulated + [0x31, 0x00]
-        let detached = Data([0x30, UInt8(oidSignedData.count + 2 + detachedSignedData.count)] + oidSignedData +
-                            [0xA0, UInt8(detachedSignedData.count)] + detachedSignedData)
+        let detachedEncapsulated = join([0x30, 0x0B], oidData)
+        let detachedLength = UInt8(3 + 2 + sha256.count + detachedEncapsulated.count + 2)
+        let detachedSignedData = join([0x30, detachedLength, 0x02, 0x01, 0x01, 0x31, 0x0D], sha256, detachedEncapsulated, [0x31, 0x00])
+        let detachedInfoLength = UInt8(oidSignedData.count + 2 + detachedSignedData.count)
+        let detached = Data(join([0x30, detachedInfoLength], oidSignedData, [0xA0, UInt8(detachedSignedData.count)], detachedSignedData))
         let detachedParsed = try XCTUnwrap(CmsContentInfo(data: detached)?.signedData)
         XCTAssertNil(detachedParsed.content)
         XCTAssertNotNil(MimeOpaqueSigned(cms: detached))

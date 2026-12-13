@@ -1,0 +1,32 @@
+MIME-Version: 1.0
+Content-Disposition: inline
+X-MIMEOLE: Produced By Microsoft MimeOLE V6.00.2900.3028
+Content-Type: multipart/signed;
+	micalg=pgp-sha1;
+	protocol="application/pgp-signature";
+	boundary="cHMo6Wbp1wrKhbfi"
+
+
+--cHMo6Wbp1wrKhbfi
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: inline
+Content-Transfer-Encoding: quoted-printable
+
+This is yet another test.
+--=20
+Matijs van Zuijlen					http://www.matijs.net/
+
+--cHMo6Wbp1wrKhbfi
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Description: Digital signature
+Content-Disposition: inline
+
+-----BEGIN PGP SIGNATURE-----
+Version: GnuPG v1.4.6 (GNU/Linux)
+
+iD8DBQFF42lJh3TgaXYDPEERAoDrAJ9RGi0X4EtYw/fkgKxmiWLrqgc1FgCfcaCw
+kJeEQM9ww/GKJQ1VGoPjODM=
+=CprJ
+-----END PGP SIGNATURE-----
+
+--cHMo6Wbp1wrKhbfi--

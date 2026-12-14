@@ -592,8 +592,15 @@ extension String {
             return false
         }
 
-        return zip(left, right).allSatisfy { a, b in
-            a == b || (a | 0x20 == b | 0x20 && (a | 0x20) >= UInt8(ascii: "a") && (a | 0x20) <= UInt8(ascii: "z"))
+        let lowerA = UInt8(ascii: "a"), lowerZ = UInt8(ascii: "z")
+        return zip(left, right).allSatisfy { (a: UInt8, b: UInt8) -> Bool in
+            if a == b {
+                return true
+            }
+
+            // Setting bit 0x20 lowercases an ASCII letter; other bytes must be equal as they are.
+            let lowered: UInt8 = a | 0x20
+            return lowered == b | 0x20 && lowered >= lowerA && lowered <= lowerZ
         }
     }
 }

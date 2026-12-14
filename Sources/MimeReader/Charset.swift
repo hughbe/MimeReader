@@ -6,6 +6,11 @@
 //
 
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif MIMEREADER_ICONV
+import Darwin
+#endif
 #if canImport(Darwin)
 import CoreFoundation
 #endif
@@ -30,13 +35,52 @@ internal enum Charset {
         case "utf-8", "utf8":
             return decodeUTF8OrWindows1252(bytes)
         default:
+            if let encoding = unicodeEncoding(name) {
+                return String(data: Data(bytes), encoding: encoding) ?? decodeUTF8OrWindows1252(bytes)
+            }
+
+            #if canImport(Glibc) || MIMEREADER_ICONV
+            if let string = Iconv.decode(Array(bytes), from: iconvName(name)) {
+                return string
+            }
+            #else
             if let encoding = encoding(name), let string = String(data: Data(bytes), encoding: encoding) {
                 return string
             }
+            #endif
 
             return decodeUTF8OrWindows1252(bytes)
         }
     }
+
+    /// The UTF-16 and UTF-32 charsets, which Foundation decodes on every platform.
+    private static func unicodeEncoding(_ name: String) -> String.Encoding? {
+        switch name {
+        case "utf-16le": return .utf16LittleEndian
+        case "utf-16be": return .utf16BigEndian
+        case "utf-16", "ucs-2": return .utf16
+        case "utf-32le": return .utf32LittleEndian
+        case "utf-32be": return .utf32BigEndian
+        case "utf-32": return .utf32
+        default: return nil
+        }
+    }
+
+    #if canImport(Glibc) || MIMEREADER_ICONV
+    /// iconv's name for a charset whose MIME name or alias it may not know. iconv knows the IANA names themselves, such as
+    /// "windows-1251", "koi8-r" and "iso-2022-jp", in any case.
+    private static func iconvName(_ name: String) -> String {
+        switch name {
+        case "latin2": return "ISO-8859-2"
+        case "cp1250", "cp1251", "cp1253", "cp1254": return name.uppercased()
+        case "shift-jis", "sjis", "x-sjis", "ms_kanji": return "SHIFT_JIS"
+        case "windows-31j": return "CP932"
+        case "x-euc-jp": return "EUC-JP"
+        case "mac", "x-mac-roman": return "MACINTOSH"
+        default: return name
+        }
+    }
+    #endif
 
     /// Whether a charset encodes ASCII text with more than one byte per character, so that 7-bit bytes are not ASCII.
     private static func isWide(_ charset: String?) -> Bool {
@@ -65,14 +109,9 @@ internal enum Charset {
         return name
     }
 
+    #if !(canImport(Glibc) || MIMEREADER_ICONV)
     private static func encoding(_ name: String) -> String.Encoding? {
         switch name {
-        case "utf-16le": return .utf16LittleEndian
-        case "utf-16be": return .utf16BigEndian
-        case "utf-16", "ucs-2": return .utf16
-        case "utf-32le": return .utf32LittleEndian
-        case "utf-32be": return .utf32BigEndian
-        case "utf-32": return .utf32
         case "iso-8859-2", "latin2": return .isoLatin2
         case "windows-1250", "cp1250": return .windowsCP1250
         case "windows-1251", "cp1251": return .windowsCP1251
@@ -95,7 +134,57 @@ internal enum Charset {
             #endif
         }
     }
+    #endif
 }
+
+#if canImport(Glibc) || MIMEREADER_ICONV
+/// The C library's iconv, which decodes many more charsets than swift-corelibs-foundation does on Linux: Swift 6.0's
+/// decodes none of the Windows code pages but 1252.
+internal enum Iconv {
+    /// Whether iconv_open succeeded: it returns (iconv_t)-1 if it doesn't know an encoding. iconv_t is a raw pointer in
+    /// Glibc and an opaque one in Darwin, so this compares its bits.
+    private static func isOpen<Converter>(_ converter: Converter) -> Bool {
+        let bits = unsafeBitCast(converter, to: Int.self)
+        return bits != 0 && bits != -1
+    }
+
+    /// The bytes decoded from the charset iconv calls `name`, or nil if iconv doesn't know it or the bytes aren't valid in it.
+    static func decode(_ bytes: [UInt8], from name: String) -> String? {
+        if bytes.isEmpty {
+            return ""
+        }
+
+        let converter = iconv_open("UTF-8", name)
+        guard isOpen(converter) else {
+            return nil
+        }
+        defer { iconv_close(converter) }
+
+        var input = bytes.map { CChar(bitPattern: $0) }
+        // A byte, or two bytes of a double-byte charset, is at most three bytes of UTF-8; shift sequences add none.
+        var output = [CChar](repeating: 0, count: bytes.count * 4 + 16)
+        var inputLeft = input.count
+        var outputLeft = output.count
+        let capacity = output.count
+        let failed: Bool = input.withUnsafeMutableBufferPointer { source in
+            output.withUnsafeMutableBufferPointer { destination in
+                var inputPointer: UnsafeMutablePointer<CChar>? = source.baseAddress
+                var outputPointer: UnsafeMutablePointer<CChar>? = destination.baseAddress
+                if iconv(converter, &inputPointer, &inputLeft, &outputPointer, &outputLeft) == -1 {
+                    return true
+                }
+                // Ends any shift sequence, as stateful charsets such as ISO-2022-JP need.
+                return iconv(converter, nil, nil, &outputPointer, &outputLeft) == -1
+            }
+        }
+        guard !failed else {
+            return nil
+        }
+
+        return String(decoding: output[0 ..< capacity - outputLeft].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}
+#endif
 
 /// Windows-1252, decoded here rather than by Foundation: swift-corelibs-foundation before Swift 6 decodes bytes 0x80-0x9F
 /// wrongly on Linux.

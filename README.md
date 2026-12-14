@@ -104,4 +104,6 @@ Every entity has its `headers` in order (`rawValue` as written, `value` decoded)
 
 It is lenient where real messages need it: LF-only and CR line endings, unpadded base64, encoded words in parameters, unquoted filenames with spaces, and text in US-ASCII or ISO-8859-1 that is really Windows-1252. Charsets that Foundation does not know are read as UTF-8, or Windows-1252 if they are not valid UTF-8.
 
+Text in other charsets is decoded by Foundation on Apple platforms and by the C library's iconv on Linux, whose Foundation decodes few of them, so both give the same text. A charset that neither knows, or bytes that aren't valid in it, are read as UTF-8 if they are valid UTF-8, and as Windows-1252 otherwise.
+
 The clear-signed test messages come from [outlook-message-parser](https://github.com/bbottema/outlook-message-parser)'s test files, by way of [MsgReader](https://github.com/hughbe/MsgReader). The opaque-signed ones were made with OpenSSL and a throwaway self-signed certificate.

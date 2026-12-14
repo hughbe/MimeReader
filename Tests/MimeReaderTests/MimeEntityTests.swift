@@ -183,6 +183,27 @@ final class MimeEntityTests: XCTestCase {
         XCTAssertEqual("hi", text("utf-16le", [0x68, 0x00, 0x69, 0x00]))
     }
 
+    /// Charsets that Foundation decodes on Apple platforms and iconv on Linux: each must give the same text on both.
+    func testCharsetsOnEveryPlatform() {
+        func text(_ charset: String, _ bytes: [UInt8]) -> String? {
+            return MimeEntity(bytes: Array("Content-Type: text/plain; charset=\(charset)\r\n\r\n".utf8) + bytes).text
+        }
+
+        XCTAssertEqual("\u{439}", text("cp1251", [0xE9]))
+        XCTAssertEqual("\u{3B1}", text("windows-1253", [0xE1]))
+        XCTAssertEqual("\u{15F}", text("WINDOWS-1254", [0xFE]))
+        XCTAssertEqual("\u{105}", text("iso-8859-2", [0xB1]))
+        XCTAssertEqual("\u{105}", text("latin2", [0xB1]))
+        XCTAssertEqual("\u{41F}", text("koi8-r", [0xF0]))
+        XCTAssertEqual("\u{65E5}\u{672C}", text("shift_jis", [0x93, 0xFA, 0x96, 0x7B]))
+        XCTAssertEqual("\u{65E5}\u{672C}", text("x-sjis", [0x93, 0xFA, 0x96, 0x7B]))
+        XCTAssertEqual("\u{65E5}\u{672C}", text("euc-jp", [0xC6, 0xFC, 0xCB, 0xDC]))
+        XCTAssertEqual("\u{65E5}\u{672C}", text("iso-2022-jp", [0x1B, 0x24, 0x42, 0x46, 0x7C, 0x4B, 0x5C, 0x1B, 0x28, 0x42]))
+        XCTAssertEqual("caf\u{E9}", text("macintosh", [0x63, 0x61, 0x66, 0x8E]))
+        // Not valid in its charset: a lone Shift_JIS lead byte is read as Windows-1252.
+        XCTAssertEqual("\u{201C}", text("shift_jis", [0x93]))
+    }
+
     // MARK: - [RFC 2046] 5.1 Multipart
 
     func testMultipart() throws {

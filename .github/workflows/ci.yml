@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        swift: ["5.9", "latest"]
+        swift: ["5.9", "6.0", "latest"]
     runs-on: ubuntu-latest
     container: swift:${{ matrix.swift }}
     steps:

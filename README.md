@@ -34,6 +34,25 @@ let logo = message.part(url: "images/logo.png", baseURL: message.htmlBodyPart?.b
 let forwarded = message.attachments.first?.embeddedMessage
 ```
 
+### Addresses
+
+From, To, Cc and the other address fields are read as [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322#section-3.4) address lists, with names decoded:
+
+```swift
+for recipient in message.to + message.cc {
+    print(recipient.name ?? "-", recipient.address ?? "-", recipient.group ?? "")
+}
+
+message.from.first?.description   // "Jane Doé <jane@example.com>"
+message.sender                    // Who sent it for the author, if anyone
+message.addresses("Resent-To")    // Any address field, by name
+
+// Or a field's value as written.
+MailAddress.parseList(#""Smith, Bob" <bob@example.org>, carol@example.org (Carol Jones)"#)
+```
+
+It reads the forms real mail uses as well as the strict grammar: names quoted around commas, [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047) encoded words (even inside quotes), the old `address (Name)` form, comments, groups such as `Legal: a@example.org, b@example.org;`, obsolete source routes, and names with no address.
+
 ### Signed messages
 
 ```swift

@@ -5,6 +5,7 @@
 //  Created by Hugh Bellamy on 13/12/2026.
 //
 
+import CodePages
 import Foundation
 
 /// A MIME entity ([RFC 2045] 2.4): a message, or one part of a multipart message, with its headers and body.
@@ -151,7 +152,7 @@ public struct MimeEntity: Sendable {
             return nil
         }
 
-        return Charset.decode(decodedBodyBytes, charset: contentType.charset)
+        return CodePages.decodeLeniently(decodedBodyBytes, charset: contentType.charset ?? "us-ascii")
     }
 
     // MARK: - Headers
@@ -361,7 +362,7 @@ public struct MimeEntity: Sendable {
     internal static func normalizeContentId(_ contentId: String) -> String {
         var id = contentId.trimmingCharacters(in: .whitespaces)
         if id.count >= 4, id.prefix(4).lowercased() == "cid:" {
-            id = Charset.decode(TransferEncoding.decodePercent(Array(id.dropFirst(4).utf8)), charset: "utf-8")
+            id = CodePages.decodeLeniently(TransferEncoding.decodePercent(Array(id.dropFirst(4).utf8)), charset: "utf-8")
         }
 
         return unbracket(id)
@@ -562,7 +563,7 @@ public struct MimeEntity: Sendable {
 
     /// [RFC 6532] Header bytes: UTF-8, or Windows-1252 from older writers.
     private static func decodeHeaderBytes(_ bytes: ArraySlice<UInt8>) -> String {
-        return Charset.decode(bytes, charset: "utf-8")
+        return CodePages.decodeLeniently(bytes, charset: "utf-8")
     }
 }
 

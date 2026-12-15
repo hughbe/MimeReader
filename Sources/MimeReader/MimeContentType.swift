@@ -6,6 +6,8 @@
 //
 
 /// [RFC 2045] 5 The Content-Type header: a media type and its parameters.
+import CodePages
+
 public struct MimeContentType: Sendable, Equatable {
     /// The top-level type, lowercased, such as "text" or "multipart".
     public let type: String
@@ -229,7 +231,7 @@ internal enum HeaderParameters {
             }
         }
 
-        return Charset.decode(bytes, charset: charset ?? "utf-8")
+        return CodePages.decodeLeniently(bytes, charset: charset ?? "utf-8")
     }
 
     static func skipCFWS(_ bytes: [UInt8], at start: Int) -> Int {

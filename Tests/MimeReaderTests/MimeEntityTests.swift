@@ -5,6 +5,7 @@
 //  Created by Hugh Bellamy on 13/12/2026.
 //
 
+import CodePages
 import Foundation
 @testable import MimeReader
 import XCTest
@@ -130,7 +131,7 @@ final class MimeEntityTests: XCTestCase {
             return String(decoding: TransferEncoding.decodeQuotedPrintable(Array(text.utf8)), as: UTF8.self)
         }
 
-        XCTAssertEqual("caf\u{E9}", Charset.decode(TransferEncoding.decodeQuotedPrintable(Array("caf=E9".utf8)), charset: "iso-8859-1"))
+        XCTAssertEqual("caf\u{E9}", CodePages.decodeLeniently(TransferEncoding.decodeQuotedPrintable(Array("caf=E9".utf8)), charset: "iso-8859-1"))
         XCTAssertEqual("soft break", decode("soft =\r\nbreak"))
         XCTAssertEqual("soft break", decode("soft =  \r\nbreak"))
         XCTAssertEqual("soft break", decode("soft =\nbreak"))
@@ -139,7 +140,7 @@ final class MimeEntityTests: XCTestCase {
         XCTAssertEqual("a \r\nb", decode("a=20\r\nb"))
         XCTAssertEqual("a", decode("a   "))
         // Lowercase hex, and "=" that starts no escape, are kept.
-        XCTAssertEqual("\u{FF}", Charset.decode(TransferEncoding.decodeQuotedPrintable(Array("=ff".utf8)), charset: "iso-8859-1"))
+        XCTAssertEqual("\u{FF}", CodePages.decodeLeniently(TransferEncoding.decodeQuotedPrintable(Array("=ff".utf8)), charset: "iso-8859-1"))
         XCTAssertEqual("a=zz", decode("a=zz="), "A final \"=\" is a soft line break at the end of the last line.")
         XCTAssertEqual("=4", decode("=4"))
     }

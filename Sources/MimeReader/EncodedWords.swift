@@ -6,6 +6,8 @@
 //
 
 /// [RFC 2047] Encoded words, "=?charset?B?...?=" and "=?charset?Q?...?=", which carry non-ASCII text in headers.
+import CodePages
+
 internal enum EncodedWords {
     /// Decodes the encoded words in a header value, leaving other text as it is. Whitespace between two encoded words is removed
     /// (6.2), and the bytes of adjacent words in the same charset are decoded together, so a character split across two words, as
@@ -24,7 +26,7 @@ internal enum EncodedWords {
 
         func flushPending() {
             if let charset = pendingCharset {
-                output += Charset.decode(pendingBytes, charset: charset)
+                output += CodePages.decodeLeniently(pendingBytes, charset: charset)
                 pendingBytes.removeAll(keepingCapacity: true)
                 pendingCharset = nil
             }
@@ -46,11 +48,12 @@ internal enum EncodedWords {
                 output += String(decoding: between, as: UTF8.self)
             }
 
-            let normalized = Charset.normalize(word.charset)
-            if pendingCharset != nil && pendingCharset != normalized {
+            // Adjacent words in the same charset are decoded together, since a multi-byte character can be split
+            // between them. "UTF-8" and "utf-8*en" are the same charset.
+            if let pending = pendingCharset, !isSameCharset(pending, word.charset) {
                 flushPending()
             }
-            pendingCharset = normalized
+            pendingCharset = pendingCharset ?? word.charset
             pendingBytes += word.bytes
             index = word.end
             textStart = word.end
@@ -99,6 +102,14 @@ internal enum EncodedWords {
         let text = bytes[textStart..<index]
         let decoded = encoding == UInt8(ascii: "b") ? TransferEncoding.decodeBase64(text) : TransferEncoding.decodeQ(text)
         return (charset, decoded, index + 2)
+    }
+
+    /// Whether two charset names name the same charset: the same code page, or the same name ignoring case.
+    private static func isSameCharset(_ first: String, _ second: String) -> Bool {
+        if let firstCodePage = CodePages.codePage(charset: first), let secondCodePage = CodePages.codePage(charset: second) {
+            return firstCodePage == secondCodePage
+        }
+        return first.lowercased() == second.lowercased()
     }
 
     private static func isSpace(_ byte: UInt8) -> Bool {

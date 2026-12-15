@@ -9,12 +9,16 @@ let package = Package(
             name: "MimeReader",
             targets: ["MimeReader"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/hughbe/CodePages", from: "1.0.2"),
+    ],
     targets: [
         .target(
-            name: "MimeReader"),
+            name: "MimeReader",
+            dependencies: ["CodePages"]),
         .testTarget(
             name: "MimeReaderTests",
-            dependencies: ["MimeReader"],
+            dependencies: ["CodePages", "MimeReader"],
             resources: [.process("Resources")]),
     ]
 )

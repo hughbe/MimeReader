@@ -5,6 +5,7 @@
 //  Created by Hugh Bellamy on 13/12/2026.
 //
 
+import CodePages
 import Foundation
 
 /// [RFC 2557] URLs as an HTML body and the Content-Location of the parts it refers to use them.
@@ -175,6 +176,6 @@ private struct URLParts {
             return text
         }
 
-        return Charset.decode(TransferEncoding.decodePercent(Array(text.utf8)), charset: "utf-8")
+        return CodePages.decodeLeniently(TransferEncoding.decodePercent(Array(text.utf8)), charset: "utf-8")
     }
 }

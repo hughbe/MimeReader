@@ -183,7 +183,7 @@ final class MimeEntityTests: XCTestCase {
         XCTAssertEqual("hi", text("utf-16le", [0x68, 0x00, 0x69, 0x00]))
     }
 
-    /// Charsets that Foundation decodes on Apple platforms and iconv on Linux: each must give the same text on both.
+    /// Charsets that Foundation decodes few of on Linux: CodePages must give the same text on every platform.
     func testCharsetsOnEveryPlatform() {
         func text(_ charset: String, _ bytes: [UInt8]) -> String? {
             return MimeEntity(bytes: Array("Content-Type: text/plain; charset=\(charset)\r\n\r\n".utf8) + bytes).text

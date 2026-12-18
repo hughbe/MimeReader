@@ -19,7 +19,7 @@ public struct CmsContentInfo: Sendable {
     public let data: Data
 
     /// The range of the [0] EXPLICIT content in `data`, if it is there.
-    private let contentRange: Range<Int>?
+    let contentRange: Range<Int>?
 
     /// Reads the ContentInfo at the start of `data`. Bytes after it are ignored. Returns nil if `data` does not start with one.
     public init?(data: Data) {
@@ -177,7 +177,7 @@ public struct CmsSignerInfo: Sendable {
     /// signature.
     public let signature: Data
 
-    fileprivate init?(reader: BerReader, element: BerElement) {
+    init?(reader: BerReader, element: BerElement) {
         guard element.tag == 0x30, let fields = reader.children(of: element, depth: 4), fields.count >= 5,
               fields[0].tag == 0x02, let version = reader.integer(fields[0]),
               let digestAlgorithm = reader.algorithm(fields[2], depth: 5) else {
@@ -240,7 +240,7 @@ public extension MimeEntity {
 // MARK: - [X.690] BER
 
 /// A BER element: its first identifier octet, and where it and its contents are.
-fileprivate struct BerElement {
+struct BerElement {
     /// The first identifier octet: class, constructed bit and (for low tag numbers) the tag number.
     let tag: UInt8
 
@@ -256,7 +256,7 @@ fileprivate struct BerElement {
 }
 
 /// A reader of BER [X.690], checking every length against the data and limiting nesting, so damaged data gives nil.
-fileprivate struct BerReader {
+struct BerReader {
     let bytes: [UInt8]
 
     /// Deeper than this is not read. CMS needs fewer than 16 levels.

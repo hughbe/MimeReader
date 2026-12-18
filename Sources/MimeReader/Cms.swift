@@ -177,6 +177,22 @@ public struct CmsSignerInfo: Sendable {
     /// signature.
     public let signature: Data
 
+    /// sid, read: the signer's certificate by issuer and serial number, or by subject key identifier. Nil if it can't be read.
+    public let certificateIdentifier: CmsRecipientIdentifier?
+
+    /// signatureAlgorithm with its parameters, which for RSASSA-PSS give the hash.
+    public let signatureAlgorithmIdentifier: CmsAlgorithmIdentifier
+
+    /// [RFC 5652] 5.4 signedAttrs, DER encoded with the SET OF tag in place of [0] IMPLICIT. When they're present, this is
+    /// what the signature covers. Nil if there are none, in which case the signature covers the content.
+    public let signedAttributes: Data?
+
+    /// [RFC 5652] 11.2 The message-digest attribute: the digest of the content, which the signed attributes carry.
+    public let messageDigest: Data?
+
+    /// [RFC 5652] 11.3 The signing-time attribute, as the signer's computer gave it.
+    public let signingTime: Date?
+
     init?(reader: BerReader, element: BerElement) {
         guard element.tag == 0x30, let fields = reader.children(of: element, depth: 4), fields.count >= 5,
               fields[0].tag == 0x02, let version = reader.integer(fields[0]),
@@ -186,10 +202,12 @@ public struct CmsSignerInfo: Sendable {
 
         // [0] IMPLICIT signedAttrs is optional, before signatureAlgorithm.
         var index = 3
+        var attributes: BerElement?
         if fields[index].tag == 0xA0 {
+            attributes = fields[index]
             index += 1
         }
-        guard index + 1 < fields.count, let signatureAlgorithm = reader.algorithm(fields[index], depth: 5),
+        guard index + 1 < fields.count, let signatureAlgorithm = CmsAlgorithmIdentifier(reader: reader, element: fields[index], depth: 5),
               fields[index + 1].tag == 0x04 || fields[index + 1].tag == 0x24,
               let signature = reader.octetString(fields[index + 1], depth: 5) else {
             return nil
@@ -197,9 +215,48 @@ public struct CmsSignerInfo: Sendable {
 
         self.version = version
         self.signerIdentifier = Data(reader.bytes[fields[1].whole])
+        self.certificateIdentifier = CmsRecipientIdentifier(reader: reader, element: fields[1], depth: 5)
         self.digestAlgorithm = digestAlgorithm
-        self.signatureAlgorithm = signatureAlgorithm
+        self.signatureAlgorithm = signatureAlgorithm.objectIdentifier
+        self.signatureAlgorithmIdentifier = signatureAlgorithm
         self.signature = Data(signature)
+
+        var messageDigest: Data?
+        var signingTime: Date?
+        if let attributes {
+            var der = Array(reader.bytes[attributes.whole])
+            der[0] = 0x31
+            self.signedAttributes = Data(der)
+            for attribute in reader.children(of: attributes, depth: 5) ?? [] {
+                // Attribute ::= SEQUENCE { attrType OBJECT IDENTIFIER, attrValues SET OF AttributeValue }
+                guard let parts = reader.children(of: attribute, depth: 6), parts.count == 2, parts[0].tag == 0x06,
+                      let type = reader.objectIdentifier(parts[0]), let value = reader.children(of: parts[1], depth: 7)?.first else {
+                    continue
+                }
+                switch type {
+                case "1.2.840.113549.1.9.4" where value.tag & 0xDF == 0x04:
+                    messageDigest = reader.octetString(value, depth: 8).map { Data($0) }
+                case "1.2.840.113549.1.9.5":
+                    signingTime = reader.time(value)
+                default:
+                    break
+                }
+            }
+        } else {
+            self.signedAttributes = nil
+        }
+        self.messageDigest = messageDigest
+        self.signingTime = signingTime
+    }
+}
+
+public extension CmsSignedData {
+    /// The certificate, as DER, that `signer` identifies, if the SignedData carries it.
+    func certificate(for signer: CmsSignerInfo) -> Data? {
+        guard let identifier = signer.certificateIdentifier else {
+            return nil
+        }
+        return certificates.first { identifier.matches(certificate: $0) }
     }
 }
 
@@ -422,6 +479,42 @@ struct BerReader {
         }
 
         return value
+    }
+
+    /// [X.690] 8.25 UTCTime or 8.26 GeneralizedTime, as [RFC 5280] 4.1.2.5 writes them: in UTC, with seconds.
+    func time(_ element: BerElement) -> Date? {
+        guard let text = String(bytes: bytes[element.range], encoding: .ascii), text.hasSuffix("Z") else {
+            return nil
+        }
+        let digits = Array(text.dropLast())
+        guard digits.allSatisfy(\.isNumber) else {
+            return nil
+        }
+        func number(_ range: Range<Int>) -> Int {
+            return Int(String(digits[range]))!
+        }
+        var components = DateComponents()
+        let offset: Int
+        switch (element.tag, digits.count) {
+        case (0x17, 12):
+            // 5.1.2.4 Two-digit years 50 to 99 are 1950 to 1999.
+            let year = number(0..<2)
+            components.year = year >= 50 ? 1900 + year : 2000 + year
+            offset = 2
+        case (0x18, 14):
+            components.year = number(0..<4)
+            offset = 4
+        default:
+            return nil
+        }
+        components.month = number(offset..<(offset + 2))
+        components.day = number((offset + 2)..<(offset + 4))
+        components.hour = number((offset + 4)..<(offset + 6))
+        components.minute = number((offset + 6)..<(offset + 8))
+        components.second = number((offset + 8)..<(offset + 10))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.date(from: components)
     }
 
     /// [RFC 5280] 4.1.1.2 An AlgorithmIdentifier's OBJECT IDENTIFIER.

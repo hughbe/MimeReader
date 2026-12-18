@@ -53,6 +53,23 @@ MailAddress.parseList(#""Smith, Bob" <bob@example.org>, carol@example.org (Carol
 
 It reads the forms real mail uses as well as the strict grammar: names quoted around commas, [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047) encoded words (even inside quotes), the old `address (Name)` form, comments, groups such as `Legal: a@example.org, b@example.org;`, obsolete source routes, and names with no address.
 
+### Files in the text
+
+Before MIME, mail programs and Usenet wrote files into the message text with uuencode, between a `begin 644 name` line and an `end` line. `textBodyAndUUEncodedFiles` gives those files and the text without them:
+
+```swift
+if let (text, files) = message.textBodyAndUUEncodedFiles {
+    for file in files {
+        print(file.name, file.mode, file.data.count)   // "photo.gif", "644", 21754
+    }
+}
+
+// Or any text.
+let (text, files) = UUEncodedFile.extract(from: body)
+```
+
+The base64 form that `uuencode -m` writes, from `begin-base64` to `====`, is read too. Lines that lost their trailing spaces in transit are read as if the spaces were there. A block with no `end` line stays in the text.
+
 ### Signed messages
 
 ```swift
@@ -101,6 +118,7 @@ Every entity has its `headers` in order (`rawValue` as written, `value` decoded)
 | [RFC 5652](https://www.rfc-editor.org/rfc/rfc5652) | CMS ContentInfo and SignedData, for opaque-signed S/MIME ([RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) 3.5.2), read as BER ([X.690](https://www.itu.int/rec/T-REC-X.690)) |
 | [RFC 1847](https://www.rfc-editor.org/rfc/rfc1847) | multipart/signed, as [RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) (S/MIME) and [RFC 3156](https://www.rfc-editor.org/rfc/rfc3156) (PGP/MIME) use it |
 | [RFC 6532](https://www.rfc-editor.org/rfc/rfc6532) | UTF-8 in headers |
+| [POSIX uuencode](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/uuencode.html) | Files written into the text, in the historical and base64 forms |
 
 It is lenient where real messages need it: LF-only and CR line endings, unpadded base64, encoded words in parameters, unquoted filenames with spaces, and text in US-ASCII or ISO-8859-1 that is really Windows-1252.
 

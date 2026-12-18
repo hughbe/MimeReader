@@ -97,7 +97,16 @@ let opaque = MimeOpaqueSigned(cms: try Data(contentsOf: p7mURL))
 let kind = CmsContentInfo(data: try Data(contentsOf: p7mURL))?.kind   // .signedData, .envelopedData, ...
 ```
 
-MimeReader does not verify signatures or certificates.
+MimeReader does not verify signatures or certificates. It reads what a verifier needs from each signer:
+
+```swift
+let signer = signedData.signers[0]
+signedData.certificate(for: signer)   // The signer's certificate, as DER
+signer.signedAttributes               // What the signature covers, when present (DER, with the SET OF tag)
+signer.messageDigest                  // The content's digest, from the signed attributes
+signer.signingTime
+signer.signatureAlgorithmIdentifier   // With its parameters, such as RSASSA-PSS's hash
+```
 
 ### Encrypted messages
 

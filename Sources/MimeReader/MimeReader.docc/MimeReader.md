@@ -27,6 +27,10 @@ It reads what it can of damaged input rather than failing, as mail readers do, a
 - ``MimeContentDisposition``
 - ``MimeIssue``
 
+### Writing messages
+
+- ``MimePart``
+
 ### Addresses
 
 - ``MailAddress``

@@ -115,6 +115,8 @@ final class DkimSignatureTests: XCTestCase {
     func testBodyLength() throws {
         let entity = MimeEntity(data: Data("Subject: a\r\n\r\nHello\r\nadded later\r\n".utf8))
         XCTAssertEqual(DkimSignature("l=7")?.signedBody(of: entity), Data("Hello\r\n".utf8))
+        XCTAssertEqual(DkimSignature("l=7")?.canonicalBody(of: entity), entity.body)
+        XCTAssertNil(try XCTUnwrap(DkimSignature("c=simple/other")).canonicalBody(of: entity))
         XCTAssertEqual(DkimSignature("l=0")?.signedBody(of: entity), Data())
         XCTAssertNil(try XCTUnwrap(DkimSignature("l=21")).signedBody(of: entity))
         XCTAssertNil(try XCTUnwrap(DkimSignature("l=-1")).signedBody(of: entity))

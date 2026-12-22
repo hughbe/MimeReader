@@ -88,22 +88,26 @@ public struct DkimSignature: Sendable {
         self.tags = tags
     }
 
-    /// The bytes of a message's body that `bodyHash` is the hash of. Nil if the field has an unknown canonicalization, or if more bytes
-    /// were signed than the body has.
+    /// A message's whole body in the canonical form that the field names. Nil if the form is unknown.
     ///
     /// Mail is sent with CRLF line endings. A message that was saved with LF alone is treated as if it had them.
+    public func canonicalBody(of message: MimeEntity) -> Data? {
+        return bodyCanonicalization.map { form in Data(message.withBodyBytes { DkimSignature.canonicalize($0, form) }) }
+    }
+
+    /// The bytes of a message's body that `bodyHash` is the hash of: the canonical body, or its first `bodyLength` bytes. Nil if the
+    /// canonical form is unknown, or if more bytes were signed than the body has.
     public func signedBody(of message: MimeEntity) -> Data? {
-        guard let bodyCanonicalization else {
+        guard let body = canonicalBody(of: message) else {
             return nil
         }
-        let body = message.withBodyBytes { DkimSignature.canonicalize($0, bodyCanonicalization) }
         guard tags["l"] != nil else {
-            return Data(body)
+            return body
         }
         guard let bodyLength, (0...body.count).contains(bodyLength) else {
             return nil
         }
-        return Data(body[..<bodyLength])
+        return body.prefix(bodyLength)
     }
 
     /// [RFC 6376] 3.4.3 and 3.4.4.

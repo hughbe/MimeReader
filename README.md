@@ -110,6 +110,19 @@ signer.signatureAlgorithmIdentifier   // With its parameters, such as RSASSA-PSS
 
 ### Encrypted messages
 
+`dkimSignatures` reads a message's DKIM-Signature fields. `signedBody(of:)` gives the bytes whose hash the field contains, so the body can be checked without a network connection:
+
+```swift
+import CryptoKit
+
+for signature in message.dkimSignatures where signature.hashAlgorithm == .sha256 {
+    guard let body = signature.signedBody(of: message) else { continue }
+    print(signature.domain ?? "", Data(SHA256.hash(data: body)) == signature.bodyHash)
+}
+```
+
+A matching hash shows that the body is the one the field describes, not that the domain signed it. Checking the signature itself needs the domain's public key from DNS, which this library doesn't fetch.
+
 An encrypted S/MIME message (application/pkcs7-mime with smime-type=enveloped-data or authEnveloped-data) holds CMS EnvelopedData or AuthEnvelopedData. `envelopedData` reads its structure, so a program with the recipient's private key can decrypt it:
 
 ```swift
@@ -170,6 +183,7 @@ Every entity has its `headers` in order (`rawValue` as written, `value` decoded)
 | [RFC 5652](https://www.rfc-editor.org/rfc/rfc5652) | CMS ContentInfo, SignedData and EnvelopedData, for opaque-signed and encrypted S/MIME ([RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) 3.3 and 3.5.2), read as BER ([X.690](https://www.itu.int/rec/T-REC-X.690)) |
 | [RFC 5083](https://www.rfc-editor.org/rfc/rfc5083) | CMS AuthEnvelopedData, with AES-GCM parameters as [RFC 5084](https://www.rfc-editor.org/rfc/rfc5084) gives them |
 | [RFC 5753](https://www.rfc-editor.org/rfc/rfc5753) | Key agreement recipients, as elliptic curve S/MIME uses them |
+| [RFC 6376](https://www.rfc-editor.org/rfc/rfc6376) | DKIM-Signature fields, and the canonical form of the body (3.4.3 and 3.4.4) |
 | [RFC 1847](https://www.rfc-editor.org/rfc/rfc1847) | multipart/signed, as [RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) (S/MIME) and [RFC 3156](https://www.rfc-editor.org/rfc/rfc3156) (PGP/MIME) use it |
 | [RFC 6532](https://www.rfc-editor.org/rfc/rfc6532) | UTF-8 in headers |
 | [POSIX uuencode](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/uuencode.html) | Files written into the text, in the historical and base64 forms |

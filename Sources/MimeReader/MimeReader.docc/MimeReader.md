@@ -42,6 +42,7 @@ It reads what it can of damaged input rather than failing, as mail readers do, a
 ### Signed and encrypted messages
 
 - ``DkimSignature``
+- ``DkimPublicKey``
 - ``MimeSigned``
 - ``MimeOpaqueSigned``
 - ``CmsContentInfo``

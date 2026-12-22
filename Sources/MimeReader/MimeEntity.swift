@@ -453,6 +453,44 @@ public struct MimeEntity: Sendable {
         return (headers, end)
     }
 
+    /// Calls `body` with each header field as it's written: its name, where its colon is, and its bytes without the last line ending.
+    /// The bytes are only valid during the call.
+    func withHeaderFields<Result>(_ body: ([(name: String, colon: Int, bytes: UnsafeBufferPointer<UInt8>)]) throws -> Result) rethrows -> Result {
+        return try input.withUnsafeBufferPointer { input in
+            var fields: [(name: String, colon: Int, bytes: UnsafeBufferPointer<UInt8>)] = []
+            fields.reserveCapacity(headers.count)
+            var start: Int?
+            var fieldEnd = sourceRange.lowerBound
+
+            func finish() {
+                // `readHeaders` has read the same lines, so each field has a name and a colon.
+                if let start, let colon = input[start..<fieldEnd].firstIndex(of: UInt8(ascii: ":")) {
+                    let name = String(decoding: input[start..<colon], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+                    fields.append((name, colon - start, UnsafeBufferPointer(rebasing: input[start..<fieldEnd])))
+                }
+            }
+
+            var index = sourceRange.lowerBound
+            while index < bodyRange.lowerBound {
+                let line = MimeEntity.lineEnd(input, from: index, end: bodyRange.lowerBound)
+                if line.content == index {
+                    break
+                }
+                let isContinuation = start != nil && (input[index] == UInt8(ascii: " ") || input[index] == UInt8(ascii: "\t"))
+                if !isContinuation {
+                    finish()
+                    // An mbox "From " line before a message's first field isn't one.
+                    let isMboxLine = index == 0 && input[index..<line.content].starts(with: "From ".utf8)
+                    start = isMboxLine ? nil : index
+                }
+                fieldEnd = line.content
+                index = line.next
+            }
+            finish()
+            return try body(fields)
+        }
+    }
+
     /// The end of the line starting at `start`: where its content ends (before CR LF, LF or a lone CR), and where the next line
     /// starts.
     private static func lineEnd(_ input: UnsafeBufferPointer<UInt8>, from start: Int, end: Int) -> (content: Int, next: Int) {

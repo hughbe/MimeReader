@@ -11,8 +11,11 @@ import Foundation
 ///
 /// The body hash can be checked without a network connection. Hash `signedBody(of:)` with `hashAlgorithm` and compare the result with
 /// `bodyHash`. If they differ, the body isn't the one the domain signed. If they match, the body is the one the field describes, but
-/// anyone can write a field with a matching hash: only the signature shows that the domain wrote it, and checking that needs the
-/// domain's public key from DNS.
+/// anyone can write a field with a matching hash: only the signature shows that the domain wrote it.
+///
+/// Checking the signature needs the domain's public key, which is in DNS as a TXT record at `publicKeyName`. This library doesn't make
+/// the DNS query or do the cryptography. Read the record with `DkimPublicKey`, then use its key to check `signature` against
+/// `signedHeader(of:)`.
 public struct DkimSignature: Sendable {
     public enum HashAlgorithm: String, Sendable {
         case sha1, sha256
@@ -71,6 +74,14 @@ public struct DkimSignature: Sendable {
 
     /// Reads a field's value. Nil if a tag is there twice or has no "=", which make the field invalid ([RFC 6376] 3.2).
     public init?(_ value: String) {
+        guard let tags = DkimSignature.tags(in: value) else {
+            return nil
+        }
+        self.tags = tags
+    }
+
+    /// [RFC 6376] 3.2 The tags in a tag list and their values, without white space. Nil if a tag is there twice or has no "=".
+    static func tags(in value: String) -> [String: String]? {
         var tags: [String: String] = [:]
         for part in value.unicodeScalars.split(separator: ";", omittingEmptySubsequences: true) {
             let text = part.filter { !$0.properties.isWhitespace }
@@ -85,7 +96,110 @@ public struct DkimSignature: Sendable {
                 return nil
             }
         }
-        self.tags = tags
+        return tags
+    }
+
+    /// The DNS name of the TXT record with the public key: "<selector>._domainkey.<domain>" ([RFC 6376] 3.6.2.1).
+    public var publicKeyName: String? {
+        guard let selector, let domain, !selector.isEmpty, !domain.isEmpty else {
+            return nil
+        }
+        return selector + "._domainkey." + domain
+    }
+
+    /// The bytes that `signature` signs ([RFC 6376] 3.7): the canonical form of each header field in `signedFields`, then this field
+    /// without its signature. The body isn't in them, but its hash is, because it's in this field.
+    ///
+    /// A field that's named more often than the message has it adds nothing. Nil if the canonical form is unknown, or if the message
+    /// doesn't have this field.
+    ///
+    /// Mail is sent with CRLF line endings. A message that was saved with LF alone is treated as if it had them.
+    public func signedHeader(of message: MimeEntity) -> Data? {
+        guard let headerCanonicalization else {
+            return nil
+        }
+        return message.withHeaderFields { fields in
+            var own: UnsafeBufferPointer<UInt8>?
+            // The places of the fields with each name. The last is signed first ([RFC 6376] 5.4.2), so they're taken from the end.
+            var unsigned: [String: [UnsafeBufferPointer<UInt8>]] = [:]
+            for field in fields {
+                let name = field.name.lowercased()
+                if own == nil, name == "dkim-signature",
+                   DkimSignature.tags(in: String(decoding: field.bytes[(field.colon + 1)...], as: UTF8.self)) == tags {
+                    own = field.bytes
+                } else {
+                    unsigned[name, default: []].append(field.bytes)
+                }
+            }
+            guard let own else {
+                return nil
+            }
+
+            var output: [UInt8] = []
+            for name in signedFields {
+                if let field = unsigned[name.lowercased()]?.popLast() {
+                    DkimSignature.canonicalize(field: field, headerCanonicalization, to: &output)
+                    output += [0x0D, 0x0A]
+                }
+            }
+            DkimSignature.withoutSignature(own).withUnsafeBufferPointer {
+                DkimSignature.canonicalize(field: $0, headerCanonicalization, to: &output)
+            }
+            return Data(output)
+        }
+    }
+
+    /// A DKIM-Signature field with nothing between the "=" of its b= tag and the ";" or the end ([RFC 6376] 3.7).
+    private static func withoutSignature(_ field: UnsafeBufferPointer<UInt8>) -> [UInt8] {
+        let (equals, semicolon) = (UInt8(ascii: "="), UInt8(ascii: ";"))
+        var start = (field.firstIndex(of: UInt8(ascii: ":")) ?? -1) + 1
+        while start < field.count {
+            let end = field[start...].firstIndex(of: semicolon) ?? field.count
+            if let sign = field[start..<end].firstIndex(of: equals),
+               field[start..<sign].filter({ $0 != 0x20 && !(0x09...0x0D).contains($0) }) == [UInt8(ascii: "b")] {
+                return Array(field[...sign]) + Array(field[end...])
+            }
+            start = end + 1
+        }
+        return Array(field)
+    }
+
+    /// [RFC 6376] 3.4.1 and 3.4.2. `field` is a whole header field, without the line ending after it.
+    static func canonicalize(field: UnsafeBufferPointer<UInt8>, _ canonicalization: Canonicalization, to output: inout [UInt8]) {
+        let (cr, lf, space, tab) = (UInt8(0x0D), UInt8(0x0A), UInt8(0x20), UInt8(0x09))
+        switch canonicalization {
+        case .simple:
+            // Nothing changes, but a line that was saved with LF alone was sent with CRLF.
+            for (index, byte) in field.enumerated() {
+                if byte == lf, index == 0 || field[index - 1] != cr {
+                    output.append(cr)
+                }
+                output.append(byte)
+            }
+        case .relaxed:
+            let colon = field.firstIndex(of: UInt8(ascii: ":")) ?? field.count
+            for byte in field[..<colon] where byte != space && byte != tab {
+                output.append((UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) ? byte | 0x20 : byte)
+            }
+            output.append(UInt8(ascii: ":"))
+            let start = output.count
+            var hasSpace = false
+            for byte in field[min(colon + 1, field.count)...] {
+                switch byte {
+                case cr, lf:
+                    // Unfolded: the next line starts with a space or a tab.
+                    continue
+                case space, tab:
+                    hasSpace = true
+                default:
+                    if hasSpace, output.count > start {
+                        output.append(space)
+                    }
+                    hasSpace = false
+                    output.append(byte)
+                }
+            }
+        }
     }
 
     /// A message's whole body in the canonical form that the field names. Nil if the form is unknown.

@@ -121,7 +121,22 @@ for signature in message.dkimSignatures where signature.hashAlgorithm == .sha256
 }
 ```
 
-A matching hash shows that the body is the one the field describes, not that the domain signed it. Checking the signature itself needs the domain's public key from DNS, which this library doesn't fetch.
+A matching hash shows that the body is the one the field describes, not that the domain signed it. To check that, use the signature and the domain's public key, which is in DNS. This library doesn't make DNS queries. `publicKeyName` is the name of the TXT record to look up, `DkimPublicKey` reads the record, and `signedHeader(of:)` gives the bytes that were signed:
+
+```swift
+import Security
+
+if let key = DkimPublicKey(record: txtRecord), key.allows(signature), let rsaPublicKey = key.rsaPublicKey,
+   let header = signature.signedHeader(of: message), let value = signature.signature,
+   let publicKey = SecKeyCreateWithData(rsaPublicKey as CFData, [
+       kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic,
+   ] as CFDictionary, nil) {
+    // For a=rsa-sha256
+    let isValid = SecKeyVerifySignature(publicKey, .rsaSignatureMessagePKCS1v15SHA256, header as CFData, value as CFData, nil)
+}
+```
+
+For `a=ed25519-sha256`, the key is `key.data`, and the signature is of the SHA-256 hash of the header. A valid signature covers the body only if the body's hash matches too.
 
 An encrypted S/MIME message (application/pkcs7-mime with smime-type=enveloped-data or authEnveloped-data) holds CMS EnvelopedData or AuthEnvelopedData. `envelopedData` reads its structure, so a program with the recipient's private key can decrypt it:
 
@@ -183,7 +198,8 @@ Every entity has its `headers` in order (`rawValue` as written, `value` decoded)
 | [RFC 5652](https://www.rfc-editor.org/rfc/rfc5652) | CMS ContentInfo, SignedData and EnvelopedData, for opaque-signed and encrypted S/MIME ([RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) 3.3 and 3.5.2), read as BER ([X.690](https://www.itu.int/rec/T-REC-X.690)) |
 | [RFC 5083](https://www.rfc-editor.org/rfc/rfc5083) | CMS AuthEnvelopedData, with AES-GCM parameters as [RFC 5084](https://www.rfc-editor.org/rfc/rfc5084) gives them |
 | [RFC 5753](https://www.rfc-editor.org/rfc/rfc5753) | Key agreement recipients, as elliptic curve S/MIME uses them |
-| [RFC 6376](https://www.rfc-editor.org/rfc/rfc6376) | DKIM-Signature fields, and the canonical form of the body (3.4.3 and 3.4.4) |
+| [RFC 6376](https://www.rfc-editor.org/rfc/rfc6376) | DKIM-Signature fields, the canonical forms of the header and body (3.4), and public key records (3.6.1) |
+| [RFC 8463](https://www.rfc-editor.org/rfc/rfc8463) | Ed25519 keys for DKIM |
 | [RFC 1847](https://www.rfc-editor.org/rfc/rfc1847) | multipart/signed, as [RFC 8551](https://www.rfc-editor.org/rfc/rfc8551) (S/MIME) and [RFC 3156](https://www.rfc-editor.org/rfc/rfc3156) (PGP/MIME) use it |
 | [RFC 6532](https://www.rfc-editor.org/rfc/rfc6532) | UTF-8 in headers |
 | [POSIX uuencode](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/uuencode.html) | Files written into the text, in the historical and base64 forms |

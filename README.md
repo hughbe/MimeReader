@@ -1,6 +1,6 @@
 # MimeReader
 
-A Swift reader for MIME messages: email as [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322) and the MIME RFCs define it. It reads .eml files, and the MIME content that Outlook keeps inside .msg files for signed messages.
+A Swift reader for MIME messages: email as [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322) and the MIME RFCs define it. It reads .eml files, and the MIME content that Outlook keeps inside .msg files for signed messages. It can also write messages.
 
 It reads what it can of damaged input rather than failing, as mail readers do, and lists what it worked around in `issues` for forensic use. Reading is fast: all parts share one copy of the input, and bodies are decoded only when asked for.
 
@@ -131,6 +131,25 @@ if let envelope = message.envelopedData {
 ```
 
 MimeReader doesn't decrypt anything. Decrypt the content-encryption key with the private key, decrypt `encryptedContent` with it, and read the result with `MimeEntity(data:)`.
+
+### Writing messages
+
+`MimePart` describes a message or one of its parts, and `messageData()` gives the bytes of an .eml file:
+
+```swift
+let body = MimePart(alternatives: [.text("Hello"), .html("<p>Hello</p>")])
+var message = MimePart(mixed: [body, .attachment(pdf, name: "Report.pdf", type: "application/pdf")])
+message.headers = [
+    MimeHeader(name: "From", addresses: [MailAddress(name: "Anna Smith", address: "anna@example.com")]),
+    MimeHeader(name: "Subject", text: "Quarterly report"),
+    MimeHeader(name: "Date", date: Date()),
+]
+try message.messageData().write(to: url)
+```
+
+The writer chooses each part's transfer encoding, charset and boundary. Text in header fields that isn't ASCII is written as encoded words, and line breaks in a value can't start a new field. The same message always gives the same bytes.
+
+To keep a signature valid, write the signed entity's original bytes with `MimePart.Content.entity(_:)`. The writer doesn't sign or encrypt.
 
 ### Low-level access
 

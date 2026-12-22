@@ -106,6 +106,11 @@ public struct MimeEntity: Sendable {
         return Data(input[bodyRange])
     }
 
+    /// The body's bytes, without copying them.
+    func withBodyBytes<Result>(_ read: (UnsafeBufferPointer<UInt8>) throws -> Result) rethrows -> Result {
+        return try input.withUnsafeBufferPointer { try read(UnsafeBufferPointer(rebasing: $0[bodyRange])) }
+    }
+
     /// [RFC 2046] 5.1.1 The text of a multipart body before its first part, which readers do not show.
     public var preamble: Data? {
         return preambleRange.map { Data(input[$0]) }

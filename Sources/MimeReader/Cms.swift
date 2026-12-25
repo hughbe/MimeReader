@@ -487,7 +487,8 @@ struct BerReader {
             return nil
         }
         let digits = Array(text.dropLast())
-        guard digits.allSatisfy(\.isNumber) else {
+        // `isNumber` alone is also true of characters such as "²", which Int can't read.
+        guard digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
             return nil
         }
         func number(_ range: Range<Int>) -> Int {

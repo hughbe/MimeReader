@@ -42,6 +42,24 @@ final class CmsSignerInfoTests: XCTestCase {
         XCTAssertEqual(signer.signatureAlgorithmIdentifier.objectIdentifier, signer.signatureAlgorithm)
     }
 
+    /// A signing time holding a byte that isn't a digit is no time, including one that's a number in Latin-1, such as "²".
+    func testSigningTimeWithAnotherCharacter() throws {
+        let (signed, _, signer) = try signed("smime-signed-detached")
+        XCTAssertNotNil(signer.signingTime)
+        // The signingTime attribute's type, then a SET holding a UTCTime of 13 bytes.
+        let attribute = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x05, 0x31, 0x0F, 0x17, 0x0D])
+        let signature = signed.signature.decodedBody
+        let time = try XCTUnwrap(signature.range(of: attribute)).upperBound
+        for byte in [0xB2, 0xBD, 0x2F, 0x3A, 0x61] as [UInt8] {
+            for offset in [0, 6, 11] {
+                var damaged = signature
+                damaged[time + offset] = byte
+                let read = try XCTUnwrap(CmsContentInfo(data: damaged)?.signedData?.signers.first)
+                XCTAssertNil(read.signingTime, "\(byte) at \(offset)")
+            }
+        }
+    }
+
     func testNoSignedAttributes() throws {
         let (_, _, signer) = try signed("smime-signed-noattr")
         XCTAssertNil(signer.signedAttributes)
